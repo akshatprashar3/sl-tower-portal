@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SL TOWER — Second Floor</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; margin: 0; color: #1e293b; }
+    .wrap { max-width: 960px; margin: 24px auto; padding: 0 16px; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); margin-bottom: 16px; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+    .kpi-box { background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .label { font-size: 11px; color: #64748b; text-transform: uppercase; }
+    .val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
+    th { background: #f8fafc; color: #475569; }
+    .badge { padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
+    .liable, .paid { background: #dcfce7; color: #166534; }
+    .exempt, .pending { background: #fef3c7; color: #92400e; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h2 id="floorTitle" style="margin:0 0 4px;">Loading Second Floor...</h2>
+      <div id="floorMeta" style="font-size:13px;color:#64748b;"></div>
+      <div class="kpis" id="floorKpis"></div>
+    </div>
+    <div class="card" style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr><th>Bill ID</th><th>Date</th><th>Electricity</th><th>Maintenance</th><th>Water</th><th>Total</th><th>Liability</th><th>Status</th><th>PDF</th></tr>
+        </thead>
+        <tbody id="floorRows"></tbody>
+      </table>
+    </div>
+  </div>
+  <script src="assets/app.js"></script>
+  <script src="assets/floor.js"></script>
+  <script>loadFloorPage('Second');</script>
+</body>
+</html>

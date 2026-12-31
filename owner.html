@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SL TOWER — Admin Dashboard (Locked)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; margin: 0; color: #1e293b; }
+    header { background: #0f172a; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header h1 { margin: 0; font-size: 18px; }
+    nav button { color: #cbd5e1; background: none; border: 1px solid #334155; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 13px; margin-left: 6px; }
+    nav button.active { background: #2563eb; border-color: #2563eb; color: #fff; }
+    .container { max-width: 1220px; margin: 20px auto; padding: 0 16px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 18px; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    .kpi { font-size: 22px; font-weight: 700; color: #0f172a; margin-top: 6px; }
+    .sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+    label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; }
+    input, select { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 6px; box-sizing: border-box; font-size: 14px; }
+    .btn { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; margin-top: 12px; text-decoration: none; display: inline-block; }
+    .btn-secondary { background: #475569; }
+    .btn-green { background: #16a34a; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; margin-top: 0; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #475569; }
+    .hidden { display: none; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .pill-calc { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; font-size: 13px; margin-top: 10px; }
+    .badge { padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
+    .paid { background: #dcfce7; color: #166534; }
+    .pending { background: #fef3c7; color: #92400e; }
+    .superseded { background: #e2e8f0; color: #475569; }
+    .credit { color: #15803d; font-weight: 700; }
+    .debit { color: #b91c1c; font-weight: 700; }
+    @media (max-width: 640px) { .row2, .row3 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SL TOWER — Admin Dashboard</h1>
+    <nav id="adminNav">
+      <button onclick="showTab('dashboard')" id="nav-dashboard" class="active">Dashboard</button>
+      <button onclick="showTab('readings')" id="nav-readings">Meter Readings</button>
+      <button onclick="showTab('upload')" id="nav-upload">Main Bill</button>
+      <button onclick="showTab('admin')" id="nav-admin">Tenant Bills & Links</button>
+      <button onclick="toggleAuthModal()" id="authBtn">Admin Unlock</button>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div id="statusMsg" class="card hidden" style="background:#eff6ff;color:#1e40af;"></div>
+
+    <section id="loginGate" class="card" style="max-width:440px;margin:32px auto;">
+      <h3 style="margin-top:0;">Admin Dashboard Locked</h3>
+      <p class="sub">Enter your admin password to view the owner dashboard. Tenants can open their own private link (<code>tenant.html?k=...</code>) without a password.</p>
+      <form onsubmit="loginAdmin(event)">
+        <label>Admin Password</label>
+        <input type="password" id="adminPwd" required>
+        <label>Admin API Key (optional)</label>
+        <input type="password" id="adminApiKey" placeholder="Only if ADMIN_API_KEY is set">
+        <button type="submit" class="btn" style="width:100%;">Unlock Admin Dashboard</button>
+      </form>
+    </section>
+
+    <div id="appShell" class="hidden">
+      <section id="tab-dashboard">
+        <div class="grid4" id="summaryKpis"></div>
+        <div class="grid4" id="floorCards"></div>
+
+        <div class="grid2">
+          <div class="card">
+            <h3 style="margin-top:0;">Floor-Wise Billing</h3>
+            <canvas id="floorChart" height="190"></canvas>
+          </div>
+          <div class="card">
+            <h3 style="margin-top:0;">Paid vs Pending & Balance</h3>
+            <canvas id="statusChart" height="190"></canvas>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">Main Bills (UPCL Electricity & Water)</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Bill ID</th><th>Type</th><th>Period</th><th>Total (₹)</th><th>Arrears (₹)</th><th>Common (₹)</th><th>Fixed (₹)</th><th>Action</th></tr></thead>
+              <tbody id="billsTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-readings" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;">Add Meter Reading (Provisional Estimate Before UPCL Bill)</h3>
+          <form id="readingForm" onsubmit="submitMeterReading(event)">
+            <div class="row3">
+              <div>
+                <label>Meter</label>
+                <select id="rMeterKey" onchange="updateReadingPreview()">
+                  <option value="MAIN">MAIN (UPCL Meter)</option>
+                  <option value="Basement">Basement</option>
+                  <option value="Ground">Ground</option>
+                  <option value="First">First</option>
+                  <option value="Second">Second</option>
+                </select>
+              </div>
+              <div><label>Reading Date</label><input type="date" id="rDate" required oninput="updateReadingPreview()"></div>
+              <div><label>Current Reading (kWh)</label><input type="number" step="0.01" id="rCurr" required oninput="updateReadingPreview()"></div>
+            </div>
+            <div class="row3">
+              <div><label>Previous Reading (auto if blank)</label><input type="number" step="0.01" id="rPrev" placeholder="Auto from last log" oninput="updateReadingPreview()"></div>
+              <div><label>Unit Rate (₹/kWh)</label><input type="number" step="0.01" id="rRate" value="7.75" oninput="updateReadingPreview()"></div>
+              <div><label>Est. Fixed Share (₹, reduces UPCL gap)</label><input type="number" step="0.01" id="rEstFixed" value="0" oninput="updateReadingPreview()"></div>
+            </div>
+            <label>Notes</label>
+            <input type="text" id="rNotes" placeholder="e.g. Provisional reading before UPCL bill">
+            <label style="display:flex;align-items:center;gap:8px;font-weight:500;">
+              <input type="checkbox" id="rAutoBill" style="width:auto;" checked>
+              Also create a Provisional bill row (auto-superseded when official Main Bill arrives)
+            </label>
+            <div class="pill-calc" id="readingPreview">Units Used: 0 · Provisional Est.: ₹0.00</div>
+            <button type="submit" class="btn">Save Meter Reading</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">Meter Readings Log</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Log ID</th><th>Meter</th><th>Date</th><th>Prev</th><th>Curr</th><th>Units</th><th>Owner Energy Est. (₹)</th><th>Notes</th></tr></thead>
+              <tbody id="readingsTable"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="tab-upload" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;" id="mainBillFormTitle">Add / Edit Official Main Bill (Auto-Supersedes Provisional & Carries Variance)</h3>
+          <form id="billForm" onsubmit="submitBill(event)">
+            <input type="hidden" id="editBillId">
+            <div class="row3">
+              <div>
+                <label>Main Bill Type</label>
+                <select id="mBillType">
+                  <option value="Electricity">Electricity Bill</option>
+                  <option value="Water">Water Bill</option>
+                </select>
+              </div>
+              <div><label>Start Date</label><input type="date" id="periodStart" required oninput="updateMainCalc()"></div>
+              <div><label>End Date</label><input type="date" id="periodEnd" required oninput="updateMainCalc()"></div>
+            </div>
+            <div class="row3">
+              <div><label>Total Amount (₹)</label><input type="number" step="0.01" id="totalAmount" value="0" required oninput="updateMainCalc()"></div>
+              <div><label>Arrears (₹)</label><input type="number" step="0.01" id="arrears" value="0" oninput="updateMainCalc()"></div>
+              <div><label>Common Charges (₹, 0 = auto)</label><input type="number" step="0.01" id="commonCharges" value="0" oninput="updateMainCalc()"></div>
+            </div>
+            <div class="row2">
+              <div><label>Fixed Charges to Split (₹)</label><input type="number" step="0.01" id="fixedCharges" value="0" oninput="updateMainCalc()"></div>
+              <div><label>Unit Rate (₹/kWh, default 7.75)</label><input type="number" step="0.01" id="unitRate" value="7.75" oninput="updateMainCalc()"></div>
+            </div>
+            <div class="pill-calc" id="mainCalcPreview">Net Billable: ₹0.00</div>
+            <label>Notes</label>
+            <input type="text" id="billNotes">
+            <button type="submit" class="btn">Save Official Main Bill</button>
+            <button type="button" class="btn btn-secondary" onclick="resetMainBillForm()">Clear / New</button>
+          </form>
+        </div>
+      </section>
+
+      <section id="tab-admin" class="hidden">
+        <div class="card">
+          <h3 style="margin-top:0;">Tenants & Private Access Links</h3>
+          <div style="overflow-x:auto;margin-top:10px;">
+            <table>
+              <thead><tr><th>Floor</th><th>Tenant</th><th>WhatsApp</th><th>Entry Date</th><th>Opening</th><th>Private Link</th></tr></thead>
+              <tbody id="tenantsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;" id="periodFormTitle">Add / Edit Tenant Bill (Official Net Untouched by Readings)</h3>
+          <form id="chargeForm" onsubmit="submitPeriodCharges(event)">
+            <input type="hidden" id="editEntryId">
+            <div class="row3">
+              <div>
+                <label>Bill Type</label>
+                <select id="cBillType" onchange="toggleBillTypeFields(); updateTenantCalc();">
+                  <option value="Electricity">Electricity Bill</option>
+                  <option value="Water">Water Bill</option>
+                  <option value="Maintenance">Maintenance Bill</option>
+                </select>
+              </div>
+              <div><label>Source</label>
+                <select id="cSource" onchange="updateTenantCalc()">
+                  <option value="Official">Official (Manual Net)</option>
+                  <option value="Provisional">Provisional (Readings)</option>
+                </select>
+              </div>
+              <div><label>Floor</label><select id="cFloor" onchange="updateTenantCalc()"><option>Basement</option><option>Ground</option><option>First</option><option>Second</option></select></div>
+            </div>
+            <div class="row3">
+              <div><label>Bill ID</label><input type="text" id="cBillId" placeholder="e.g. ELC-202612"></div>
+              <div><label>Start Date</label><input type="date" id="cStart" required oninput="updateTenantCalc()"></div>
+              <div><label>End Date</label><input type="date" id="cEnd" required oninput="updateTenantCalc()"></div>
+            </div>
+            <div class="row3">
+              <div><label>Official Net Amount (₹)</label><input type="number" step="0.01" id="cBillAmount" value="0" oninput="updateTenantCalc()"></div>
+              <div><label>Adjustment Carried (₹, +/−)</label><input type="number" step="0.01" id="cAdj" value="0" oninput="updateTenantCalc()"></div>
+              <div><label>Fixed Share (₹)</label><input type="number" step="0.01" id="cTotalFixed" value="0" oninput="updateTenantCalc()"></div>
+            </div>
+            <div id="elecFields" class="row3">
+              <div><label>Prev Reading (optional)</label><input type="number" step="0.01" id="cPrevRead" value="0"></div>
+              <div><label>Curr Reading (optional)</label><input type="number" step="0.01" id="cCurrRead" value="0"></div>
+              <div><label>Units Consumed (kWh)</label><input type="number" step="0.01" id="cUnits" value="0"></div>
+            </div>
+            <div id="waterFields" class="row2 hidden">
+              <div><label>Water Bill (₹)</label><input type="number" step="0.01" id="cWater" value="0"></div>
+              <div><label>Common Water Deduction (₹)</label><input type="number" step="0.01" id="cCommonWater" value="0"></div>
+            </div>
+            <div id="maintFields" class="hidden">
+              <label>Maintenance Charges (₹)</label>
+              <input type="number" step="0.01" id="cMaint" value="0">
+            </div>
+            <div class="pill-calc" id="tenantCalcPreview">Preview: ₹0.00</div>
+            <button type="submit" class="btn">Save Tenant Bill</button>
+            <button type="button" class="btn btn-secondary" onclick="resetPeriodForm()">Clear / New</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-top:0;">All Tenant Bills (WhatsApp, Edit, Mark Paid)</h3>
+          <div style="overflow-x:auto;">
+            <table>
+              <thead><tr><th>Entry</th><th>Bill ID</th><th>Floor</th><th>Source</th><th>Net (₹)</th><th>Adj. (₹)</th><th>Paid (₹)</th><th>Closing Balance</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody id="subBillsTable"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div><strong>Bulk Payment</strong><div class="sub">Mark all pending bills as Paid with recipient name.</div></div>
+          <button class="btn btn-green" style="margin-top:0;" onclick="markAllPaid()">Mark All Bills as Paid</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="assets/app.js"></script>
+  <script>
+    let ADMIN_TOKEN = sessionStorage.getItem('sl_admin_token') || '';
+    let ADMIN_API_KEY = sessionStorage.getItem('sl_admin_api_key') || '';
+    let cachedTenants = [];
+    let cachedMainBills = [];
+    let cachedSubMeters = [];
+    let cachedMeterLogs = [];
+    let floorChartInst = null;
+    let statusChartInst = null;
+
+    const num = v => parseFloat(String(v || 0).replace(/[^0-9.-]/g, '')) || 0;
+    function isUnlocked() { return Boolean(ADMIN_TOKEN); }
+
+    function formatSignedBal(val) {
+      const n = num(val);
+      if (n > 0.009) return `<span class="debit">₹${n.toFixed(2)} (Debit)</span>`;
+      if (n < -0.009) return `<span class="credit">₹${Math.abs(n).toFixed(2)} (Credit)</span>`;
+      return `<span>₹0.00 (Settled)</span>`;
+    }
+
+    function setLockedUI(locked) {
+      loginGate.classList.toggle('hidden', !locked);
+      appShell.classList.toggle('hidden', locked);
+      authBtn.textContent = locked ? 'Admin Unlock' : 'Lock Admin';
+    }
+
+    function toggleAuthModal() {
+      if (isUnlocked()) {
+        ADMIN_TOKEN = '';
+        ADMIN_API_KEY = '';
+        sessionStorage.removeItem('sl_admin_token');
+        sessionStorage.removeItem('sl_admin_api_key');
+        setLockedUI(true);
+      } else {
+        setLockedUI(true);
+      }
+    }
+
+    function updateReadingPreview() {
+      const key = rMeterKey.value;
+      const curr = num(rCurr.value);
+      let prev = num(rPrev.value);
+      if (!rPrev.value) {
+        const logs = cachedMeterLogs
+          .filter(x => String(x.Meter_Key || '').toLowerCase() === key.toLowerCase())
+          .sort((a, b) => String(b.Reading_Date || '').localeCompare(String(a.Reading_Date || '')));
+        if (logs.length) prev = num(logs[0].Curr_Reading);
+      }
+      const units = Math.max(0, curr - prev);
+      const rate = num(rRate.value) || 7.75;
+      const estFixed = num(rEstFixed.value);
+      const provEst = (units * rate) + estFixed;
+      readingPreview.textContent = `Prev: ${prev} → Curr: ${curr} · Units: ${units.toFixed(2)} · Provisional Est. (incl. ₹${estFixed.toFixed(2)} fixed): ₹${provEst.toFixed(2)}`;
+    }
+
+    function countActiveTenantsForPeriod(startStr, endStr) {
+      const active = cachedTenants.filter(t => String(t.Status || '').trim() === 'Active');
+      if (!startStr || !endStr) return Math.max(1, active.length);
+      const bEnd = new Date(endStr + 'T00:00:00');
+      const matched = active.filter(t => {
+        if (t.Move_In_Date) {
+          const mi = new Date(t.Move_In_Date + 'T00:00:00');
+          if (!isNaN(mi) && bEnd < mi) return false;
+        }
+        return true;
+      });
+      return Math.max(1, matched.length);
+    }
+
+    function toggleBillTypeFields() {
+      const t = cBillType.value;
+      elecFields.classList.toggle('hidden', t !== 'Electricity');
+      waterFields.classList.toggle('hidden', t !== 'Water');
+      maintFields.classList.toggle('hidden', t !== 'Maintenance');
+    }
+
+    function getBillDays(startStr, endStr) {
+      if (!startStr || !endStr) return 0;
+      const start = new Date(startStr + 'T00:00:00');
+      const end = new Date(endStr + 'T00:00:00');
+      if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0;
+      return Math.max(0, Math.round((end - start) / 86400000) + 1);
+    }
+
+    function getEffectiveCommonCharges() {
+      const manual = num(commonCharges.value);
+      if (manual > 0) return { amount: manual, auto: false, days: 0 };
+      const rate = num(unitRate.value) || 7.75;
+      const days = getBillDays(periodStart.value, periodEnd.value);
+      return { amount: 4.5 * rate * days, auto: true, days };
+    }
+
+    function updateMainCalc() {
+      const common = getEffectiveCommonCharges();
+      const net = Math.max(0, num(totalAmount.value) + num(arrears.value) - common.amount);
+      const div = countActiveTenantsForPeriod(periodStart.value, periodEnd.value);
+      const commonLabel = common.auto
+        ? `₹${common.amount.toFixed(2)} (auto: 4.5 × ₹${(num(unitRate.value) || 7.75).toFixed(2)} × ${common.days}d)`
+        : `₹${common.amount.toFixed(2)} (manual)`;
+      mainCalcPreview.textContent = `Common: ${commonLabel} · Net Billable: ₹${net.toFixed(2)} · Per Tenant (÷${div}): ₹${(net / div).toFixed(2)}`;
+    }
+
+    function updateTenantCalc() {
+      const net = num(cBillAmount.value);
+      const adj = num(cAdj.value);
+      tenantCalcPreview.textContent = `${cSource.value} · Net: ₹${net.toFixed(2)} · Adj: ₹${adj.toFixed(2)} · Combined: ₹${(net + adj).toFixed(2)}`;
+    }
+
+    function showMsg(t) {
+      statusMsg.textContent = t;
+      statusMsg.classList.remove('hidden');
+      setTimeout(() => statusMsg.classList.add('hidden'), 6000);
+    }
+
+    function showTab(name) {
+      ['dashboard', 'readings', 'upload', 'admin'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+        document.getElementById('nav-' + t).classList.toggle('active', t === name);
+      });
+    }
+
+    async function loginAdmin(e) {
+      e.preventDefault();
+      const res = await apiPost('adminLogin', { password: adminPwd.value });
+      if (!res.ok) return showMsg(res.error || 'Login failed');
+      ADMIN_TOKEN = res.token;
+      ADMIN_API_KEY = adminApiKey.value.trim();
+      sessionStorage.setItem('sl_admin_token', ADMIN_TOKEN);
+      sessionStorage.setItem('sl_admin_api_key', ADMIN_API_KEY);
+      setLockedUI(false);
+      showMsg('Admin dashboard unlocked.');
+      loadData();
+    }
+
+    function copyText(txt) {
+      navigator.clipboard.writeText(txt).then(() => showMsg('Copied link: ' + txt));
+    }
+
+    function sendWhatsAppForRow(entryId) {
+      const r = cachedSubMeters.find(x => x.Entry_ID === entryId);
+      if (!r) return;
+      const t = cachedTenants.find(x => x.Tenant_ID === r.Tenant_ID || x.Floor === r.Floor);
+      const basePath = location.origin + location.pathname.replace(/[^/]*$/, '');
+      const link = (t && t.Access_Key) ? `${basePath}tenant.html?k=${encodeURIComponent(t.Access_Key)}` : '';
+      const msg = `Hello ${r.Tenant_Name || 'Tenant'}, SL TOWER ${r.Floor} ${r.Bill_Type || 'Electricity'} Bill (${r.Bill_ID || ''}): Net ₹${num(r.Bill_Amount).toFixed(2)}, Adj ₹${num(r.Adjustment_Carried).toFixed(2)}, Closing Balance ₹${num(r.Total_Bill_With_Old).toFixed(2)} (${r.Balance_Type || 'Settled'}).${link ? ' Link: ' + link : ''}`;
+      const digits = ((t && t.Phone_WhatsApp) || '').replace(/\D/g, '');
+      const url = digits ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+      window.open(url, '_blank');
+    }
+
+    function renderCharts(floors, subMeters) {
+      const netByFloor = floors.map(f => subMeters.filter(r => r.Floor === f && String(r.Payment_Status).toLowerCase() !== 'superseded').reduce((s, r) => s + num(r.Bill_Amount), 0));
+      const fixedByFloor = floors.map(f => subMeters.filter(r => r.Floor === f && String(r.Payment_Status).toLowerCase() !== 'superseded').reduce((s, r) => s + num(r.Fixed_Share), 0));
+      const paidSum = subMeters.filter(r => r.Payment_Status === 'Paid').reduce((s, r) => s + num(r.Paid_Amount || r.Bill_Amount), 0);
+      const pendingSum = subMeters.filter(r => r.Payment_Status === 'Pending').reduce((s, r) => s + num(r.Bill_Amount), 0);
+
+      if (floorChartInst) floorChartInst.destroy();
+      floorChartInst = new Chart(document.getElementById('floorChart'), {
+        type: 'bar',
+        data: { labels: floors, datasets: [
+          { label: 'Net Bill (₹)', data: netByFloor, backgroundColor: '#2563eb' },
+          { label: 'Fixed Share (₹)', data: fixedByFloor, backgroundColor: '#f59e0b' }
+        ]},
+        options: { responsive: true }
+      });
+
+      if (statusChartInst) statusChartInst.destroy();
+      statusChartInst = new Chart(document.getElementById('statusChart'), {
+        type: 'doughnut',
+        data: { labels: ['Paid (₹)', 'Pending Net (₹)'], datasets: [{ data: [paidSum, pendingSum], backgroundColor: ['#16a34a', '#ef4444'] }] },
+        options: { responsive: true }
+      });
+    }
+
+    async function loadData() {
+      if (!isUnlocked()) { setLockedUI(true); return; }
+      const data = await apiPost('adminDashboard', { adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY });
+      if (!data.ok) {
+        ADMIN_TOKEN = '';
+        sessionStorage.removeItem('sl_admin_token');
+        setLockedUI(true);
+        return showMsg(data.error || 'Session expired. Please unlock again.');
+      }
+      setLockedUI(false);
+
+      const basePath = location.origin + location.pathname.replace(/[^/]*$/, '');
+      const floors = ['Basement', 'Ground', 'First', 'Second'];
+      cachedTenants = data.tenants || [];
+      const active = cachedTenants.filter(t => t.Status === 'Active');
+      cachedMainBills = data.mainBills || [];
+      cachedSubMeters = data.subMeters || [];
+      cachedMeterLogs = data.meterLogs || [];
+
+      const totalMain = cachedMainBills.reduce((s, b) => s + num(b.Total_Bill_Amount), 0);
+      const totalCommon = cachedMainBills.reduce((s, b) => s + num(b.Common_Charges), 0);
+      const totalPending = cachedSubMeters.filter(r => r.Payment_Status === 'Pending').reduce((s, r) => s + num(r.Bill_Amount) + num(r.Adjustment_Carried), 0);
+      const totalCollected = cachedSubMeters.filter(r => r.Payment_Status === 'Paid').reduce((s, r) => s + num(r.Paid_Amount || r.Bill_Amount), 0);
+
+      summaryKpis.innerHTML = `
+        <div class="card" style="margin:0;"><div class="label">Main Bills Total</div><div class="kpi">₹${totalMain.toFixed(2)}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Common Charges</div><div class="kpi">₹${totalCommon.toFixed(2)}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Pending (incl. Adj.)</div><div class="kpi">₹${totalPending.toFixed(2)}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Collected</div><div class="kpi">₹${totalCollected.toFixed(2)}</div></div>
+      `;
+
+      floorCards.innerHTML = floors.map(f => {
+        const t = active.find(x => x.Floor === f);
+        const fRows = cachedSubMeters.filter(r => r.Floor === f);
+        const latest = fRows[fRows.length - 1];
+        const closing = latest ? num(latest.Total_Bill_With_Old) : 0;
+        const privUrl = (t && t.Access_Key) ? `${basePath}tenant.html?k=${encodeURIComponent(t.Access_Key)}` : '';
+        return `<div class="card" style="margin:0;">
+          <div class="label">${f}</div>
+          <div class="kpi">${t ? t.Tenant_Name : 'Vacant'}</div>
+          <div class="sub">Balance: ${formatSignedBal(closing)}</div>
+          ${privUrl ? `<div style="margin-top:6px;"><a href="${privUrl}" target="_blank" style="font-size:12px;color:#2563eb;">Tenant Link ↗</a> · <button class="btn btn-secondary btn-sm" onclick="copyText('${privUrl}')">Copy</button></div>` : ''}
+        </div>`;
+      }).join('');
+
+      tenantsTable.innerHTML = cachedTenants.map(t => {
+        const privUrl = t.Access_Key ? `${basePath}tenant.html?k=${encodeURIComponent(t.Access_Key)}` : '';
+        return `<tr>
+          <td>${t.Floor}</td><td>${t.Tenant_Name}</td><td>${t.Phone_WhatsApp || '—'}</td><td>${t.Move_In_Date || '—'}</td><td>${formatSignedBal(t.Opening_Balance)}</td>
+          <td>${privUrl ? `<a href="${privUrl}" target="_blank">tenant.html?k=${t.Access_Key}</a> <button class="btn btn-secondary btn-sm" onclick="copyText('${privUrl}')">Copy</button>` : '—'}</td>
+        </tr>`;
+      }).join('');
+
+      readingsTable.innerHTML = cachedMeterLogs.slice().reverse().map(r => `
+        <tr>
+          <td>${r.Log_ID || ''}</td><td>${r.Meter_Key || ''}</td><td>${r.Reading_Date || ''}</td>
+          <td>${r.Prev_Reading || 0}</td><td>${r.Curr_Reading || 0}</td><td>${r.Units_Used || 0}</td>
+          <td>₹${num(r.Amount_Estimate).toFixed(2)}</td><td>${r.Notes || ''}</td>
+        </tr>
+      `).join('');
+
+      billsTable.innerHTML = cachedMainBills.slice().reverse().map(b => {
+        const period = (b.Period_Start || b.Period_End) ? `${b.Period_Start || ''} → ${b.Period_End || ''}` : (b.Reading_Date || '');
+        return `<tr>
+          <td>${b.Bill_ID || ''}</td><td>${b.Bill_Type || 'Electricity'}</td><td>${period}</td>
+          <td>₹${num(b.Total_Bill_Amount).toFixed(2)}</td><td>₹${num(b.Arrears).toFixed(2)}</td>
+          <td>₹${num(b.Common_Charges).toFixed(2)}</td><td>₹${num(b.Fixed_Charges).toFixed(2)}</td>
+          <td><button class="btn btn-secondary btn-sm" onclick="editMainBill('${b.Bill_ID}')">Edit</button></td>
+        </tr>`;
+      }).join('');
+
+      subBillsTable.innerHTML = cachedSubMeters.slice().reverse().map(r => {
+        const statusLower = String(r.Payment_Status || 'Pending').trim().toLowerCase();
+        const isPaid = statusLower === 'paid';
+        const isSuperseded = statusLower === 'superseded';
+        const badgeClass = isPaid ? 'paid' : (isSuperseded ? 'superseded' : 'pending');
+        const statusLabel = isPaid ? `Paid${r.Paid_By ? ' (to ' + r.Paid_By + ')' : ''}` : (r.Payment_Status || 'Pending');
+        return `<tr>
+          <td>${r.Entry_ID || ''}</td><td>${r.Bill_ID || ''}</td><td>${r.Floor || ''}</td><td>${r.Billing_Source || 'Official'}</td>
+          <td>₹${num(r.Bill_Amount).toFixed(2)}</td><td>₹${num(r.Adjustment_Carried).toFixed(2)}</td><td>₹${num(r.Paid_Amount).toFixed(2)}</td>
+          <td>${formatSignedBal(r.Total_Bill_With_Old)}</td>
+          <td><span class="badge ${badgeClass}">${statusLabel}</span></td>
+          <td>
+            <button class="btn btn-green btn-sm" onclick="sendWhatsAppForRow('${r.Entry_ID}')">WhatsApp</button>
+            <button class="btn btn-secondary btn-sm" onclick="editPeriodBill('${r.Entry_ID}')">Edit</button>
+            ${(!isPaid && !isSuperseded) ? `<button class="btn btn-sm" onclick="markSinglePaid('${r.Entry_ID}')">Mark Paid</button>` : ''}
+          </td>
+        </tr>`;
+      }).join('');
+
+      renderCharts(floors, cachedSubMeters);
+      updateMainCalc();
+      updateTenantCalc();
+      updateReadingPreview();
+    }
+
+    async function submitMeterReading(e) {
+      e.preventDefault();
+      const res = await apiPost('recordMeterReading', {
+        adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY,
+        meterKey: rMeterKey.value, readingDate: rDate.value,
+        prevReading: rPrev.value, currReading: rCurr.value,
+        unitRate: rRate.value || 7.75, estFixedShare: rEstFixed.value || 0,
+        notes: rNotes.value, autoGenerateBill: rAutoBill.checked
+      });
+      if (!res.ok) return showMsg(res.error);
+      showMsg(`Logged ${res.meterKey} reading: ${res.unitsUsed} units (Owner est. ₹${res.amountEstimate})`);
+      readingForm.reset();
+      rRate.value = '7.75';
+      rEstFixed.value = '0';
+      rAutoBill.checked = true;
+      loadData();
+    }
+
+    async function markSinglePaid(entryId) {
+      const r = cachedSubMeters.find(x => x.Entry_ID === entryId);
+      const suggested = r ? Math.max(0, num(r.Total_Bill_With_Old)).toFixed(2) : '0.00';
+      const paidAmountStr = prompt('Amount received (₹, supports partial or overpayment for credit):', suggested);
+      if (paidAmountStr === null) return;
+      const paidBy = prompt('Paid to whom? (e.g. Owner, Akshat, UPI)', 'Owner');
+      if (paidBy === null) return;
+      const res = await apiPost('markBillPaid', {
+        adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY,
+        entryId, paidAmount: paidAmountStr, paidBy
+      });
+      if (!res.ok) return showMsg(res.error);
+      showMsg(`Marked ${entryId} as Paid (₹${res.paidAmount} to ${res.paidBy})`);
+      loadData();
+    }
+
+    function editMainBill(billId) {
+      const b = cachedMainBills.find(x => x.Bill_ID === billId);
+      if (!b) return;
+      editBillId.value = b.Bill_ID;
+      mBillType.value = b.Bill_Type || 'Electricity';
+      periodStart.value = b.Period_Start || '';
+      periodEnd.value = b.Period_End || '';
+      totalAmount.value = num(b.Total_Bill_Amount);
+      arrears.value = num(b.Arrears);
+      commonCharges.value = num(b.Common_Charges);
+      fixedCharges.value = num(b.Fixed_Charges);
+      unitRate.value = num(b.Unit_Rate) || 7.75;
+      billNotes.value = b.Notes || '';
+      mainBillFormTitle.textContent = 'Editing Main Bill: ' + b.Bill_ID;
+      updateMainCalc();
+      showTab('upload');
+    }
+
+    function resetMainBillForm() {
+      editBillId.value = '';
+      billForm.reset();
+      unitRate.value = '7.75';
+      mainBillFormTitle.textContent = 'Add / Edit Official Main Bill (Auto-Supersedes Provisional & Carries Variance)';
+      updateMainCalc();
+    }
+
+    async function submitBill(e) {
+      e.preventDefault();
+      const action = editBillId.value ? 'updateMainBill' : 'saveMainBill';
+      const common = getEffectiveCommonCharges();
+      const res = await apiPost(action, {
+        adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY,
+        billId: editBillId.value, billType: mBillType.value,
+        periodStart: periodStart.value, periodEnd: periodEnd.value,
+        totalAmount: totalAmount.value, arrears: arrears.value,
+        commonCharges: common.amount.toFixed(2), fixedCharges: fixedCharges.value,
+        unitRate: unitRate.value || 7.75, notes: billNotes.value
+      });
+      if (!res.ok) return showMsg(res.error);
+      showMsg(`Saved Main Bill ${res.billId} (Variance carried: ₹${res.varianceCarried || '0.00'}).`);
+      resetMainBillForm();
+      loadData();
+      showTab('dashboard');
+    }
+
+    function editPeriodBill(entryId) {
+      const r = cachedSubMeters.find(x => x.Entry_ID === entryId);
+      if (!r) return;
+      editEntryId.value = r.Entry_ID;
+      cBillType.value = r.Bill_Type || r.Billing_Mode || 'Electricity';
+      cSource.value = (r.Billing_Source || 'Official').indexOf('Provisional') === 0 ? 'Provisional' : 'Official';
+      cBillId.value = r.Bill_ID || '';
+      cFloor.value = r.Floor || 'Basement';
+      cStart.value = r.Period_Start || '';
+      cEnd.value = r.Period_End || '';
+      cBillAmount.value = num(r.Bill_Amount);
+      cAdj.value = num(r.Adjustment_Carried);
+      cTotalFixed.value = num(r.Fixed_Share);
+      cPrevRead.value = num(r.Prev_Reading);
+      cCurrRead.value = num(r.Curr_Reading);
+      cUnits.value = num(r.Curr_Units);
+      cWater.value = num(r.Water_Bill);
+      cMaint.value = num(r.Maintenance_Charges);
+      periodFormTitle.textContent = 'Editing Tenant Bill: ' + r.Entry_ID;
+      toggleBillTypeFields();
+      updateTenantCalc();
+      showTab('admin');
+    }
+
+    function resetPeriodForm() {
+      editEntryId.value = '';
+      chargeForm.reset();
+      cSource.value = 'Official';
+      periodFormTitle.textContent = 'Add / Edit Tenant Bill (Official Net Untouched by Readings)';
+      toggleBillTypeFields();
+      updateTenantCalc();
+    }
+
+    async function submitPeriodCharges(e) {
+      e.preventDefault();
+      const action = editEntryId.value ? 'updatePeriodBill' : 'savePeriodCharges';
+      const res = await apiPost(action, {
+        adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY,
+        entryId: editEntryId.value, billType: cBillType.value, billingSource: cSource.value,
+        billId: cBillId.value, floor: cFloor.value, periodStart: cStart.value, periodEnd: cEnd.value,
+        billAmount: cBillAmount.value, adjustmentCarried: cAdj.value,
+        prevReading: cPrevRead.value, currReading: cCurrRead.value, currUnits: cUnits.value,
+        totalFixedCharges: cTotalFixed.value, waterBill: cWater.value,
+        commonCharges: cCommonWater.value, maintenance: cMaint.value
+      });
+      if (!res.ok) return showMsg(res.error);
+      showMsg(`Saved tenant bill.`);
+      resetPeriodForm();
+      loadData();
+    }
+
+    async function markAllPaid() {
+      const paidBy = prompt('Paid to whom? (e.g. Owner, Akshat, UPI)', 'Owner');
+      if (paidBy === null) return;
+      const res = await apiPost('markAllPaid', { adminToken: ADMIN_TOKEN, apiKey: ADMIN_API_KEY, paidBy });
+      showMsg(`Marked ${res.updated || 0} bill(s) as Paid (to ${res.paidBy}).`);
+      loadData();
+    }
+
+    toggleBillTypeFields();
+    loadData();
+  </script>
+</body>
+</html>

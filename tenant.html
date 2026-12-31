@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SL TOWER — Tenant Portal</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f9; margin: 0; color: #1e293b; }
+    header { background: #0f172a; color: #fff; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 18px; }
+    .container { max-width: 1120px; margin: 20px auto; padding: 0 16px; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .card { background: #fff; padding: 18px; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    .label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: .04em; }
+    .kpi { font-size: 22px; font-weight: 700; color: #0f172a; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f8fafc; color: #475569; }
+    .badge { padding: 3px 8px; border-radius: 99px; font-size: 11px; font-weight: 600; }
+    .paid { background: #dcfce7; color: #166534; }
+    .pending { background: #fef3c7; color: #92400e; }
+    .superseded { background: #e2e8f0; color: #475569; }
+    .credit { color: #15803d; font-weight: 700; }
+    .debit { color: #b91c1c; font-weight: 700; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SL TOWER — Tenant Portal</h1>
+    <div id="tenantMeta" style="font-size:13px;color:#cbd5e1;"></div>
+  </header>
+
+  <div class="container">
+    <div id="errBox" class="card hidden" style="background:#fef2f2;color:#991b1b;"></div>
+
+    <div id="tenantShell" class="hidden">
+      <div class="grid4" id="tenantKpis"></div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Billing History</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Bill ID</th><th>Type</th><th>Source</th><th>Period</th>
+                <th>Net (₹)</th><th>Adj. (₹)</th><th>Paid (₹)</th><th>Closing Balance</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="billsBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Meter Readings (MAIN & Your Floor)</h3>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Log ID</th><th>Meter</th><th>Date</th><th>Prev</th><th>Curr</th><th>Units</th><th>Notes</th>
+              </tr>
+            </thead>
+            <tbody id="readingsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/app.js"></script>
+  <script>
+    const num = v => parseFloat(String(v || 0).replace(/[^0-9.-]/g, '')) || 0;
+
+    function formatSignedBal(val) {
+      const n = num(val);
+      if (n > 0.009) return `<span class="debit">₹${n.toFixed(2)} (Debit)</span>`;
+      if (n < -0.009) return `<span class="credit">₹${Math.abs(n).toFixed(2)} (Credit)</span>`;
+      return `<span>₹0.00 (Settled)</span>`;
+    }
+
+    async function initTenant() {
+      const k = new URLSearchParams(location.search).get('k') || '';
+      if (!k) {
+        errBox.textContent = 'Missing access key (?k=...). Use your private tenant link.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      const data = await apiPost('floorData', { accessKey: k });
+      if (!data.ok) {
+        errBox.textContent = data.error || 'Unable to load tenant data.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+
+      tenantShell.classList.remove('hidden');
+      const t = data.tenant || {};
+      tenantMeta.textContent = `${t.Tenant_Name || ''} · ${t.Floor || ''} Floor`;
+
+      const rows = data.billingRows || [];
+      const closingBal = num(t.Current_Balance_Due);
+      const latest = rows[rows.length - 1];
+      const latestAdj = latest ? num(latest.Adjustment_Carried) : 0;
+
+      tenantKpis.innerHTML = `
+        <div class="card" style="margin:0;"><div class="label">Floor</div><div class="kpi">${t.Floor || '—'}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Current Balance (${t.Balance_Type || 'Settled'})</div><div class="kpi">${formatSignedBal(closingBal)}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Latest Adj. Carried</div><div class="kpi">₹${latestAdj.toFixed(2)}</div></div>
+        <div class="card" style="margin:0;"><div class="label">Opening Balance</div><div class="kpi">${formatSignedBal(t.Opening_Balance)}</div></div>
+      `;
+
+      billsBody.innerHTML = rows.slice().reverse().map(r => {
+        const statusLower = String(r.Payment_Status || 'Pending').toLowerCase();
+        const badgeClass = statusLower === 'paid' ? 'paid' : (statusLower === 'superseded' ? 'superseded' : 'pending');
+        const period = (r.Period_Start || r.Period_End) ? `${r.Period_Start || ''} → ${r.Period_End || ''}` : (r.Reading_Date || '');
+        return `<tr>
+          <td>${r.Bill_ID || ''}</td>
+          <td>${r.Bill_Type || ''}</td>
+          <td>${r.Billing_Source || 'Official'}</td>
+          <td>${period}</td>
+          <td>₹${num(r.Bill_Amount).toFixed(2)}</td>
+          <td>₹${num(r.Adjustment_Carried).toFixed(2)}</td>
+          <td>₹${num(r.Paid_Amount).toFixed(2)}</td>
+          <td>${formatSignedBal(r.Closing_Balance)}</td>
+          <td><span class="badge ${badgeClass}">${r.Payment_Status || 'Pending'}</span></td>
+        </tr>`;
+      }).join('');
+
+      const logs = data.meterLogs || [];
+      readingsBody.innerHTML = logs.length
+        ? logs.slice().reverse().map(m => `<tr>
+            <td>${m.Log_ID || ''}</td>
+            <td>${m.Meter_Key || ''}</td>
+            <td>${m.Reading_Date || ''}</td>
+            <td>${m.Prev_Reading || 0}</td>
+            <td>${m.Curr_Reading || 0}</td>
+            <td>${m.Units_Used || 0}</td>
+            <td>${m.Notes || ''}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="7" style="color:#64748b;">No meter readings logged yet.</td></tr>';
+    }
+
+    initTenant();
+  </script>
+</body>
+</html>
